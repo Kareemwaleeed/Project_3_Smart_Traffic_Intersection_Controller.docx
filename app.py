@@ -174,16 +174,15 @@ def spawn_vehicles(prob=0.5):
 
 def trigger_random_accident():
     lane = random.choice(["North", "South", "East", "West"])
-    has_fire = random.choice([True, False])
     st.session_state.pending_report = {
         "lane": lane,
-        "has_fire": has_fire,
+        "has_fire": True,
         "time": datetime.now().strftime("%H:%M:%S")
     }
     st.session_state.active_scene = {
         "type": "CRASH",
         "lane": lane,
-        "has_fire": has_fire,
+        "has_fire": True,
         "injured": 0,
         "fatalities": 0,
         "units": ["🚓"],
@@ -206,7 +205,7 @@ def confirm_casualties(lane, injured_count, fatalities_count, has_fire):
         heapq.heappush(st.session_state.emergency_heap, (1, time.time(), lane, "🚒", "Fire Brigade"))
         st.session_state.lanes[lane].appendleft("🚒")
         units_dispatched.append("🚒")
-        add_log(f"🚒 FIRE ALERT on {lane}! Fire Truck spraying water cannons.")
+        add_log(f"🚒 FIRE ALERT on {lane}! Fire Truck spraying high-pressure water cannons.")
 
     st.session_state.active_scene = {
         "type": "RESCUE_ACTIVE",
@@ -216,7 +215,7 @@ def confirm_casualties(lane, injured_count, fatalities_count, has_fire):
         "fatalities": fatalities_count,
         "units": units_dispatched,
     }
-    st.session_state.scene_timer = 2
+    st.session_state.scene_timer = 3  # 3 دورات كاملة عشان تشوف المطافي بترش مايه بوضوح
     st.session_state.pending_report = None
 
 def select_optimal_lane():
@@ -249,6 +248,7 @@ def run_simulation_cycle():
     if st.session_state.active_scene and not st.session_state.pending_report:
         if st.session_state.scene_timer > 1:
             st.session_state.scene_timer -= 1
+            # في آخر دورة بس النار بتطفي وتتحول لدخان أبيض بعد ما المايه رشت عليها دورتين
             if st.session_state.scene_timer == 1:
                 st.session_state.active_scene["has_fire"] = False
         else:
@@ -289,8 +289,14 @@ def render_live_road(active_lane, is_em, scene):
         </div>
         """
         if "🚒" in scene["units"]:
+            # تيار مايه واضح وقوي طالع من مقدمة المطافي لحد النار
             water_stream = '<div class="water-jet">💦💦💦</div>' if scene["has_fire"] else ""
-            scene_elements += f'<div class="unit-firetruck">🚒{water_stream}</div>'
+            scene_elements += f"""
+            <div class="firetruck-wrapper">
+                <div class="truck-body">🚒</div>
+                {water_stream}
+            </div>
+            """
         if "🚑" in scene["units"]:
             scene_elements += '<div class="unit-ambulance">🚑</div>'
         if "🚓" in scene["units"]:
@@ -372,7 +378,7 @@ def render_live_road(active_lane, is_em, scene):
         }}
         .traffic-pole {{
             position: absolute;
-            right: 34%;
+            right: 36%;
             bottom: 132px;
             width: 8px;
             height: 48px;
@@ -427,16 +433,42 @@ def render_live_road(active_lane, is_em, scene):
         }}
         .crashed-cars {{ font-size: 40px; animation: shake 0.5s infinite alternate; }}
         @keyframes shake {{ from {{ transform: rotate(-2deg); }} to {{ transform: rotate(2deg); }} }}
-        .fire-flame {{ position: absolute; top: -22px; left: 18px; font-size: 38px; animation: flicker 0.4s infinite alternate; }}
+        .fire-flame {{ position: absolute; top: -24px; left: 16px; font-size: 42px; animation: flicker 0.35s infinite alternate; z-index: 13; }}
         .smoke-cloud {{ position: absolute; top: -22px; left: 18px; font-size: 34px; opacity: 0.75; }}
-        @keyframes flicker {{ from {{ transform: scale(0.9); }} to {{ transform: scale(1.2); }} }}
+        @keyframes flicker {{ from {{ transform: scale(0.9); }} to {{ transform: scale(1.22); }} }}
         .victim-icon {{ position: absolute; bottom: -4px; left: -26px; font-size: 32px; animation: pulseVictim 0.7s infinite alternate; }}
         @keyframes pulseVictim {{ from {{ transform: scale(0.9); }} to {{ transform: scale(1.15); }} }}
         .zone-tag {{ background: #dc2626; color: white; font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 4px; margin-top: 2px; }}
-        .unit-firetruck {{ position: absolute; bottom: 68px; font-size: 46px; transform: scaleX(-1); z-index: 15; animation: moveFireTruck 1.8s ease-out forwards; }}
-        @keyframes moveFireTruck {{ 0% {{ left: -5%; }} 100% {{ left: 66%; }} }}
-        .water-jet {{ position: absolute; top: 4px; left: -58px; font-size: 28px; animation: sprayWater 0.3s infinite alternate; filter: drop-shadow(0 0 8px #38bdf8); }}
-        @keyframes sprayWater {{ 0% {{ opacity: 0.4; transform: scale(0.85) translateX(4px); }} 100% {{ opacity: 1; transform: scale(1.15) translateX(-6px); }} }}
+
+        /* حاوية المطافي والمايه بدون عكس الإحداثيات */
+        .firetruck-wrapper {{
+            position: absolute;
+            bottom: 66px;
+            display: flex;
+            align-items: center;
+            z-index: 15;
+            animation: moveFireTruck 1.5s ease-out forwards;
+        }}
+        .truck-body {{
+            font-size: 48px;
+            transform: scaleX(-1); /* نعكس أيقونة العربية بس */
+        }}
+        .water-jet {{
+            font-size: 30px;
+            margin-left: 6px;
+            letter-spacing: 3px;
+            animation: sprayWater 0.3s infinite alternate;
+            filter: drop-shadow(0 0 10px #38bdf8);
+        }}
+        @keyframes moveFireTruck {{
+            0% {{ left: -5%; }}
+            100% {{ left: 66%; }}
+        }}
+        @keyframes sprayWater {{
+            0% {{ opacity: 0.5; transform: scale(0.9) translateX(0px); }}
+            100% {{ opacity: 1; transform: scale(1.18) translateX(12px); }}
+        }}
+
         .unit-ambulance {{ position: absolute; bottom: 14px; font-size: 44px; transform: scaleX(-1); z-index: 16; filter: drop-shadow(0 0 10px #facc15); animation: moveAmbulance 1.6s ease-out forwards; }}
         @keyframes moveAmbulance {{ 0% {{ left: -10%; }} 100% {{ left: 72%; }} }}
         .unit-police {{ position: absolute; bottom: 72px; font-size: 40px; transform: scaleX(-1); z-index: 14; animation: movePolice 1.4s ease-out forwards; }}
@@ -498,7 +530,6 @@ st.markdown(f'<div class="uni-banner">🎓 {L["uni_name"]}</div>', unsafe_allow_
 st.title(L["title"])
 st.caption(L["subtitle"])
 
-# --- دالة التحديث الذاتي النظيفة (بدون sleep وبدون تكرار) ---
 interval = 2.5 if (auto_mode and not st.session_state.pending_report) else None
 
 @st.fragment(run_every=interval)
@@ -519,7 +550,7 @@ def live_dashboard_fragment():
         col_q1, col_q2, col_q3, col_q4 = st.columns([1.2, 1.2, 1.2, 1.4])
         inj_num = col_q1.number_input("🤕 عدد المصابين (Injured):", min_value=0, max_value=10, value=2)
         fat_num = col_q2.number_input("🕯️ عدد الوفيات (Fatalities):", min_value=0, max_value=10, value=0)
-        fire_chk = col_q3.checkbox("🔥 يوجد اشتعال / حريق", value=rep["has_fire"])
+        fire_chk = col_q3.checkbox("🔥 يوجد اشتعال / حريق", value=True)
         
         with col_q4:
             st.write("")
