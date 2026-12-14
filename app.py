@@ -1,522 +1,625 @@
-#include <iostream>
-#include <string>
-#include <vector>
-#include <deque>
-#include <queue>
-#include <map>
-#include <sstream>
-#include <ctime>
-#include <cstdlib>
-#include <algorithm>
+import streamlit as st
+import streamlit.components.v1 as components
+import time
+import random
+from collections import deque
+import heapq
+import pandas as pd
+from datetime import datetime
 
-// مكتبات السوكت المدمجة في الويندوز لتشغيل واجهة الويب بدون أي مكتبات خارجية
-#ifdef _WIN32
-    #include <winsock2.h>
-    #include <ws2tcpip.h>
-    #pragma comment(lib, "ws2_32.lib")
-#else
-    #include <sys/socket.h>
-    #include <netinet/in.h>
-    #include <unistd.h>
-#endif
+# --- إعدادات الصفحة ---
+st.set_page_config(
+    page_title="Horus University | Live Smart Traffic & Disaster Grid",
+    page_icon="🚦",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
-using namespace std;
-
-// --- 1. هياكل البيانات والكلاسات (Data Structures & OOP) ---
-
-struct EmergencyEvent {
-    int priority;          // 1 = طوارئ قصوى (إسعاف / مطافي)، 2 = شرطة
-    long timestamp;
-    string lane;
-    string unitIcon;
-    string unitName;
-
-    // ترتيب Min-Heap: الرقم الأصغر له الأولوية الأعلى
-    bool operator>(const EmergencyEvent& other) const {
-        if (priority != other.priority)
-            return priority > other.priority;
-        return timestamp > other.timestamp;
+# --- قاموس الترجمة ---
+LANG = {
+    "en": {
+        "uni_name": "HORUS UNIVERSITY — FACULTY OF ARTIFICIAL INTELLIGENCE",
+        "title": "🚦 Smart Traffic & Live Disaster Response Grid",
+        "subtitle": "Real-Time Collision Simulation, Casualty Assessment & Automated Multi-Unit Dispatch",
+        "sidebar_title": "🎛️ Live Simulation Controls",
+        "auto_run": "🔄 Auto-Simulation Mode (Live)",
+        "next_step": "▶️ Step Forward (1 Cycle)",
+        "trigger_live_btn": "💥 Trigger Live Road Accident!",
+        "em_header": "🚨 Manual Disaster Dispatch",
+        "em_select": "Select Target Lane:",
+        "em_btn": "🚨 Dispatch Unit Now",
+        "reset_btn": "🗑️ Reset System",
+        "m_waiting": "Vehicles in Queue",
+        "m_passed": "Vehicles Cleared",
+        "m_rescued": "Emergencies Resolved",
+        "m_status": "Grid Status",
+        "status_em": "🚨 LIVE EMERGENCY RESPONSE",
+        "status_normal": "🟢 AI ADAPTIVE TRAFFIC",
+        "tab_sim": "🛣️ Live Road & Intersection",
+        "tab_analytics": "📊 Analytics & Live Logs",
+        "tab_algo": "🧠 Data Structures & Logic",
+        "lane_title": "Lane",
+        "green_txt": "🟢 GREEN (FLOW)",
+        "red_txt": "🔴 RED (WAIT)",
+        "em_txt": "🚨 PRIORITY CORRIDOR",
+        "empty_road": "Clear",
+        "road_header": "🛣️ Live Interactive Highway & Emergency Response Simulation",
+        "team_footer": "Developed by Data Science Team — Horus University Egypt (2026)"
+    },
+    "ar": {
+        "uni_name": "جامعة حورس — كلية الذكاء الاصطناعي",
+        "title": "🚦 نظام المرور الذكي والاستجابة الحية للكوارث",
+        "subtitle": "محاكاة حية للتصادمات، تقييم الإصابات والوفيات، وتوجيه وحدات الإنقاذ آلياً",
+        "sidebar_title": "🎛️ لوحة التحكم الحية",
+        "auto_run": "🔄 تشغيل تلقائي مستمر (Auto Live)",
+        "next_step": "▶️ تشغيل دورة واحدة",
+        "trigger_live_btn": "💥 قم بحادثة حية الآن على الطريق!",
+        "em_header": "🚨 إرسال بلاغ طوارئ يدوي",
+        "em_select": "اختر المسار:",
+        "em_btn": "🚨 إرسال الوحدة فوراً",
+        "reset_btn": "🗑️ إعادة ضبط النظام",
+        "m_waiting": "السيارات المنتظرة",
+        "m_passed": "السيارات التي عبرت",
+        "m_rescued": "الحوادث التي تم إنقاذها",
+        "m_status": "حالة الشبكة",
+        "status_em": "🚨 استجابة طوارئ حية",
+        "status_normal": "🟢 تدفق مروري ذكي",
+        "tab_sim": "🛣️ الشارع الحي والتقاطع",
+        "tab_analytics": "📊 التحليلات وسجل القرارات",
+        "tab_algo": "🧠 هياكل البيانات والخوارزمية",
+        "lane_title": "مسار",
+        "green_txt": "🟢 خضراء (مرور)",
+        "red_txt": "🔴 حمراء (انتظار)",
+        "em_txt": "🚨 مسار طوارئ مفتوح",
+        "empty_road": "فارغ",
+        "road_header": "🛣️ محاكاة الشارع الحي وتدخل وحدات الإنقاذ (مطافي / إسعاف / شرطة)",
+        "team_footer": "تطوير فريق قسم علوم البيانات — جامعة حورس مصر (2026)"
     }
-};
+}
 
-struct ActiveScene {
-    bool active = false;
-    string lane = "";
-    bool hasFire = false;
-    int injured = 0;
-    int fatalities = 0;
-    vector<string> units;
-    int timer = 0;
-};
-
-struct PendingReport {
-    bool active = false;
-    string lane = "";
-    bool hasFire = false;
-};
-
-class SmartTrafficController {
-private:
-    // استخدام std::deque لتمثيل طوابير السيارات في كل اتجاه O(1)
-    map<string, deque<string>> lanes;
-    map<string, int> waitCycles;
-
-    // استخدام std::priority_queue (Min-Heap) لحالات الطوارئ O(log N)
-    priority_queue<EmergencyEvent, vector<EmergencyEvent>, greater<EmergencyEvent>> emergencyHeap;
-
-    string activeLane = "East";
-    int totalPassed = 0;
-    int incidentsResolved = 0;
-    vector<string> logs;
-
-    ActiveScene scene;
-    PendingReport pending;
-
-    string getCurrentTime() {
-        time_t now = time(0);
-        tm* ltm = localtime(&now);
-        char buf[16];
-        sprintf(buf, "%02d:%02d:%02d", ltm->tm_hour, ltm->tm_min, ltm->tm_sec);
-        return string(buf);
+# --- تنسيق CSS ---
+st.markdown("""
+    <style>
+    .stApp { background-color: #0b0f19; color: #e2e8f0; }
+    .uni-banner {
+        background: linear-gradient(90deg, #1e3a8a 0%, #0f172a 50%, #1e3a8a 100%);
+        padding: 10px 18px;
+        border-radius: 10px;
+        border: 1px solid #3b82f6;
+        text-align: center;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+        color: #93c5fd;
+        margin-bottom: 12px;
+        font-size: 14px;
     }
-
-    void addLog(const string& msg) {
-        logs.insert(logs.begin(), "[" + getCurrentTime() + "] " + msg);
-        if (logs.size() > 20) logs.pop_back();
+    .signal-card {
+        padding: 12px 15px;
+        border-radius: 12px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.4);
     }
-
-    void spawnVehicles() {
-        vector<string> types = {"🚗", "🚙", "🚕", "🚌", "🚚"};
-        vector<string> dirs = {"North", "South", "East", "West"};
-        for (const string& d : dirs) {
-            if (rand() % 100 < 55) {
-                lanes[d].push_back(types[rand() % types.size()]);
-            }
-        }
+    .green-card { background-color: #064e3b; border: 2px solid #10b981; color: #ecfdf5; }
+    .red-card { background-color: #450a0a; border: 2px solid #ef4444; color: #fef2f2; }
+    .em-card {
+        background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
+        border: 2px solid #facc15;
+        color: #ffffff;
+        box-shadow: 0 0 20px rgba(250, 204, 21, 0.5);
     }
-
-public:
-    SmartTrafficController() {
-        srand((unsigned)time(0));
-        reset();
+    .vehicle-strip {
+        background-color: rgba(0, 0, 0, 0.35);
+        padding: 6px 10px;
+        border-radius: 8px;
+        margin-top: 6px;
+        font-size: 22px;
+        min-height: 42px;
+        letter-spacing: 2px;
     }
-
-    void reset() {
-        lanes["North"] = {"🚗", "🚙", "🚕"};
-        lanes["South"] = {"🚗", "🚌"};
-        lanes["East"]  = {"🚗", "🚙", "🚗", "🚚"};
-        lanes["West"]  = {"🚗", "🚕"};
-
-        waitCycles = {{"North", 1}, {"South", 2}, {"East", 0}, {"West", 1}};
-        while (!emergencyHeap.empty()) emergencyHeap.pop();
-
-        activeLane = "East";
-        totalPassed = 0;
-        incidentsResolved = 0;
-        scene = ActiveScene();
-        pending = PendingReport();
-        logs.clear();
-        addLog("Horus University C++ Smart Traffic Grid Initialized.");
+    .incident-alert-box {
+        background: linear-gradient(135deg, #450a0a 0%, #1e1b4b 100%);
+        border: 2px solid #f59e0b;
+        border-radius: 14px;
+        padding: 14px 18px;
+        margin-bottom: 14px;
+        box-shadow: 0 0 25px rgba(245, 158, 11, 0.35);
     }
-
-    // تحديد الإشارة المثلى (خوارزمية منع المجاعة + فحص الأولوية القصوى)
-    pair<string, bool> selectOptimalLane() {
-        if (!emergencyHeap.empty()) {
-            return {emergencyHeap.top().lane, true};
-        }
-        string bestLane = "East";
-        int maxScore = -1;
-        for (auto& pair : lanes) {
-            string name = pair.first;
-            int qSize = (int)pair.second.size();
-            int score = (qSize == 0) ? -1 : (qSize * 2 + waitCycles[name]);
-            if (score > maxScore) {
-                maxScore = score;
-                bestLane = name;
-            }
-        }
-        return {bestLane, false};
+    .log-box {
+        background-color: #111827;
+        border: 1px solid #374151;
+        border-radius: 8px;
+        padding: 12px;
+        font-family: monospace;
+        font-size: 13px;
+        max-height: 240px;
+        overflow-y: auto;
     }
+    </style>
+""", unsafe_allow_html=True)
 
-    void triggerAccident() {
-        vector<string> dirs = {"North", "South", "East", "West"};
-        string lane = dirs[rand() % 4];
-        pending.active = true;
-        pending.lane = lane;
-        pending.hasFire = true;
+# --- تهيئة المتغيرات ---
+defaults = {
+    "lanes": {
+        "North": deque(["🚗", "🚙", "🚕"]),
+        "South": deque(["🚗", "🚌"]),
+        "East": deque(["🚗", "🚙", "🚗", "🚚"]),
+        "West": deque(["🚗", "🚕"])
+    },
+    "wait_cycles": {"North": 1, "South": 2, "East": 0, "West": 1},
+    "emergency_heap": [],
+    "active_scene": None,
+    "scene_timer": 0,
+    "pending_report": None,
+    "active_lane": "East",
+    "total_passed": 0,
+    "incidents_resolved": 0,
+    "history": [],
+    "logs": [f"[{datetime.now().strftime('%H:%M:%S')}] Horus University Live Traffic Grid Ready."]
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
 
-        scene.active = true;
-        scene.lane = lane;
-        scene.hasFire = true;
-        scene.injured = 0;
-        scene.fatalities = 0;
-        scene.units = {"🚓"};
-        scene.timer = 0;
+def add_log(msg):
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    st.session_state.logs.insert(0, f"[{timestamp}] {msg}")
+    if len(st.session_state.logs) > 30:
+        st.session_state.logs.pop()
 
-        emergencyHeap.push({2, (long)time(0), lane, "🚓", "Police Unit"});
-        lanes[lane].push_front("🚓");
-        addLog("💥 LIVE COLLISION on " + lane + " Lane! Police 🚓 securing scene.");
+def spawn_vehicles(prob=0.5):
+    vehicles = ["🚗", "🚙", "🚕", "🚌", "🚚"]
+    for lane in st.session_state.lanes:
+        if random.random() < prob:
+            st.session_state.lanes[lane].append(random.choice(vehicles))
+
+def trigger_random_accident():
+    lane = random.choice(["North", "South", "East", "West"])
+    st.session_state.pending_report = {
+        "lane": lane,
+        "has_fire": True,
+        "time": datetime.now().strftime("%H:%M:%S")
     }
-
-    void confirmCasualties(const string& lane, int injured, int fatalities, bool fire) {
-        vector<string> units = {"🚓"};
-        if (injured > 0 || fatalities > 0) {
-            emergencyHeap.push({1, (long)time(0), lane, "🚑", "Horus Ambulance"});
-            lanes[lane].push_front("🚑");
-            units.push_back("🚑");
-            addLog("🚑 CASUALTY ALERT (" + to_string(injured) + " Injured) on " + lane + "! Horus Ambulance dispatched.");
-        }
-        if (fire) {
-            emergencyHeap.push({1, (long)time(0), lane, "🚒", "Fire Brigade"});
-            lanes[lane].push_front("🚒");
-            units.push_back("🚒");
-            addLog("🚒 FIRE ALERT on " + lane + "! Fire Truck spraying water cannons.");
-        }
-        scene.active = true;
-        scene.lane = lane;
-        scene.hasFire = fire;
-        scene.injured = injured;
-        scene.fatalities = fatalities;
-        scene.units = units;
-        scene.timer = 3;
-        pending.active = false;
+    st.session_state.active_scene = {
+        "type": "CRASH",
+        "lane": lane,
+        "has_fire": True,
+        "injured": 0,
+        "fatalities": 0,
+        "units": ["🚓"],
     }
+    st.session_state.scene_timer = 0
+    heapq.heappush(st.session_state.emergency_heap, (2, time.time(), lane, "🚓", "Police Unit"))
+    st.session_state.lanes[lane].appendleft("🚓")
+    add_log(f"💥 LIVE COLLISION on {lane} Lane! Police 🚓 securing scene. Awaiting casualty assessment...")
 
-    void stepCycle() {
-        if (pending.active) return; // إيقاف مؤقت لحين إدخال تقرير الإصابات
+def confirm_casualties(lane, injured_count, fatalities_count, has_fire):
+    units_dispatched = ["🚓"]
+    
+    if injured_count > 0 or fatalities_count > 0:
+        heapq.heappush(st.session_state.emergency_heap, (1, time.time(), lane, "🚑", "Horus Ambulance"))
+        st.session_state.lanes[lane].appendleft("🚑")
+        units_dispatched.append("🚑")
+        add_log(f"🚑 CASUALTY REPORT ({injured_count} Injured, {fatalities_count} Fatalities) on {lane}! Horus Ambulance dispatched.")
 
-        auto decision = selectOptimalLane();
-        activeLane = decision.first;
+    if has_fire:
+        heapq.heappush(st.session_state.emergency_heap, (1, time.time(), lane, "🚒", "Fire Brigade"))
+        st.session_state.lanes[lane].appendleft("🚒")
+        units_dispatched.append("🚒")
+        add_log(f"🚒 FIRE ALERT on {lane}! Fire Truck spraying high-pressure water cannons.")
 
-        for (auto& w : waitCycles) {
-            w.second = (w.first == activeLane) ? 0 : w.second + 1;
-        }
-
-        int cleared = 0;
-        for (int i = 0; i < 4; ++i) {
-            if (!lanes[activeLane].empty()) {
-                string v = lanes[activeLane].front();
-                lanes[activeLane].pop_front();
-                cleared++;
-                if ((v == "🚑" || v == "🚒" || v == "🚓") && !emergencyHeap.empty()) {
-                    EmergencyEvent ev = emergencyHeap.top();
-                    emergencyHeap.pop();
-                    incidentsResolved++;
-                    addLog("✅ " + ev.unitName + " " + ev.unitIcon + " cleared " + activeLane + " Lane!");
-                }
-            }
-        }
-
-        if (scene.active) {
-            if (scene.timer > 1) {
-                scene.timer--;
-                if (scene.timer == 1) scene.hasFire = false; // إطفاء النار وتحولها لدخان
-            } else {
-                addLog("🛣️ Road cleared on " + scene.lane + " Lane! Normal traffic resumed.");
-                scene = ActiveScene();
-            }
-        }
-
-        totalPassed += cleared;
-        spawnVehicles();
+    st.session_state.active_scene = {
+        "type": "RESCUE_ACTIVE",
+        "lane": lane,
+        "has_fire": has_fire,
+        "injured": injured_count,
+        "fatalities": fatalities_count,
+        "units": units_dispatched,
     }
+    st.session_state.scene_timer = 3  # 3 دورات كاملة عشان تشوف المطافي بترش مايه بوضوح
+    st.session_state.pending_report = None
 
-    // توليد JSON بالحالة الحية للواجهة
-    string getStateJSON() {
-        auto decision = selectOptimalLane();
-        int totalWaiting = 0;
-        for (auto& p : lanes) totalWaiting += (int)p.second.size();
+def select_optimal_lane():
+    if st.session_state.emergency_heap:
+        _, _, em_lane, _, _ = st.session_state.emergency_heap[0]
+        return em_lane, True
+    
+    scores = {}
+    for lane, q in st.session_state.lanes.items():
+        scores[lane] = -1 if len(q) == 0 else (len(q) * 2 + st.session_state.wait_cycles[lane])
+    return max(scores, key=scores.get), False
 
-        stringstream ss;
-        ss << "{";
-        ss << "\"activeLane\":\"" << decision.first << "\",";
-        ss << "\"isEmergency\":" << (decision.second || scene.active ? "true" : "false") << ",";
-        ss << "\"totalWaiting\":" << totalWaiting << ",";
-        ss << "\"totalPassed\":" << totalPassed << ",";
-        ss << "\"incidentsResolved\":" << incidentsResolved << ",";
+def run_simulation_cycle():
+    chosen_lane, is_emergency = select_optimal_lane()
+    st.session_state.active_lane = chosen_lane
+    
+    for lane in st.session_state.lanes:
+        st.session_state.wait_cycles[lane] = 0 if lane == chosen_lane else st.session_state.wait_cycles[lane] + 1
 
-        // الطوابير
-        ss << "\"lanes\":{";
-        vector<string> dirs = {"North", "South", "East", "West"};
-        for (size_t i = 0; i < dirs.size(); ++i) {
-            ss << "\"" << dirs[i] << "\":[";
-            for (size_t j = 0; j < lanes[dirs[i]].size(); ++j) {
-                ss << "\"" << lanes[dirs[i]][j] << "\"" << (j + 1 < lanes[dirs[i]].size() ? "," : "");
-            }
-            ss << "]" << (i + 1 < dirs.size() ? "," : "");
-        }
-        ss << "},";
+    cleared = 0
+    for _ in range(4):
+        if st.session_state.lanes[chosen_lane]:
+            v = st.session_state.lanes[chosen_lane].popleft()
+            cleared += 1
+            if v in ["🚑", "🚒", "🚓"] and st.session_state.emergency_heap:
+                _, _, _, unit_icon, unit_name = heapq.heappop(st.session_state.emergency_heap)
+                st.session_state.incidents_resolved += 1
+                add_log(f"✅ {unit_name} {unit_icon} cleared {chosen_lane} Lane!")
 
-        // التقرير المعلق
-        ss << "\"pending\":{\"active\":" << (pending.active ? "true" : "false")
-           << ",\"lane\":\"" << pending.lane << "\"},";
+    if st.session_state.active_scene and not st.session_state.pending_report:
+        if st.session_state.scene_timer > 1:
+            st.session_state.scene_timer -= 1
+            # في آخر دورة بس النار بتطفي وتتحول لدخان أبيض بعد ما المايه رشت عليها دورتين
+            if st.session_state.scene_timer == 1:
+                st.session_state.active_scene["has_fire"] = False
+        else:
+            add_log(f"🛣️ Road cleared on {st.session_state.active_scene['lane']} Lane! Normal traffic flow resumed.")
+            st.session_state.active_scene = None
+            st.session_state.scene_timer = 0
 
-        // المشهد الحي
-        ss << "\"scene\":{\"active\":" << (scene.active ? "true" : "false")
-           << ",\"lane\":\"" << scene.lane << "\""
-           << ",\"hasFire\":" << (scene.hasFire ? "true" : "false")
-           << ",\"injured\":" << scene.injured
-           << ",\"units\":[";
-        for (size_t i = 0; i < scene.units.size(); ++i) {
-            ss << "\"" << scene.units[i] << "\"" << (i + 1 < scene.units.size() ? "," : "");
-        }
-        ss << "]},";
+    st.session_state.total_passed += cleared
+    spawn_vehicles()
+    st.session_state.history.append({
+        "Cycle": len(st.session_state.history) + 1,
+        "North": len(st.session_state.lanes["North"]),
+        "South": len(st.session_state.lanes["South"]),
+        "East": len(st.session_state.lanes["East"]),
+        "West": len(st.session_state.lanes["West"]),
+    })
 
-        // السجلات
-        ss << "\"logs\":[";
-        for (size_t i = 0; i < logs.size(); ++i) {
-            ss << "\"" << logs[i] << "\"" << (i + 1 < logs.size() ? "," : "");
-        }
-        ss << "]}";
-        return ss.str();
-    }
-};
+def render_live_road(active_lane, is_em, scene):
+    light_color = "#facc15" if (is_em or scene) else "#10b981"
+    light_glow = "0 0 25px #facc15" if (is_em or scene) else "0 0 20px #10b981"
+    
+    if scene:
+        banner_txt = f"🚨 LIVE INCIDENT ON {scene['lane'].upper()} LANE — UNITS DEPLOYED: {' '.join(scene['units'])}"
+    else:
+        banner_txt = f"🟢 LIVE TRAFFIC FLOW — GREEN CORRIDOR: {active_lane.upper()} LANE"
 
-// --- 2. واجهة الويب المدمجة (HTML/CSS/JS Frontend) ---
-string getWebUI() {
-    return R"HTML(
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Horus University | C++ Smart Traffic Controller</title>
-<style>
-    body { margin:0; font-family:'Segoe UI',sans-serif; background:#0b0f19; color:#e2e8f0; display:flex; min-height:100vh; }
-    .sidebar { width:290px; background:#111827; padding:20px; border-right:1px solid #1f2937; display:flex; flex-direction:column; gap:14px; }
-    .main { flex:1; padding:22px; overflow-y:auto; }
-    .banner { background:linear-gradient(90deg,#1e3a8a,#0f172a,#1e3a8a); padding:10px; border-radius:10px; border:1px solid #3b82f6; text-align:center; font-weight:800; color:#93c5fd; letter-spacing:1px; margin-bottom:14px; }
-    .btn { padding:11px; border:none; border-radius:8px; font-weight:bold; cursor:pointer; color:white; font-size:14px; transition:0.2s; }
-    .btn-red { background:#dc2626; } .btn-red:hover { background:#b91c1c; }
-    .btn-blue { background:#2563eb; } .btn-blue:hover { background:#1d4ed8; }
-    .btn-gray { background:#374151; } .btn-gray:hover { background:#4b5563; }
-    .metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
-    .m-card { background:#161b22; padding:14px; border-radius:10px; border:1px solid #30363d; }
-    .m-val { font-size:24px; font-weight:bold; margin-top:4px; }
-    .lanes-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-bottom:16px; }
-    .lane-card { padding:14px; border-radius:12px; transition:0.3s; }
-    .green { background:#064e3b; border:2px solid #10b981; }
-    .red { background:#450a0a; border:2px solid #ef4444; }
-    .em { background:linear-gradient(135deg,#7f1d1d,#991b1b); border:2px solid #facc15; box-shadow:0 0 18px rgba(250,204,21,0.4); }
-    .v-strip { background:rgba(0,0,0,0.35); padding:8px; border-radius:8px; margin-top:8px; font-size:22px; min-height:36px; letter-spacing:3px; }
-    .road { position:relative; height:210px; background:linear-gradient(180deg,#0f172a,#1e293b); border-radius:16px; border:2px solid #334155; overflow:hidden; margin-bottom:16px; }
-    .asphalt { position:absolute; bottom:0; width:100%; height:130px; background:#1f2937; border-top:4px solid #64748b; }
-    .divider { position:absolute; top:62px; width:200%; height:4px; background:repeating-linear-gradient(90deg,#fff 0,#fff 35px,transparent 35px,transparent 70px); animation:roadMove 2s linear infinite; opacity:0.6; }
-    @keyframes roadMove { 0%{transform:translateX(0)} 100%{transform:translateX(-70px)} }
-    .hud { position:absolute; top:10px; left:15px; right:15px; display:flex; justify-content:space-between; z-index:10; }
-    .badge { background:rgba(15,23,42,0.9); padding:5px 14px; border-radius:20px; font-weight:bold; font-size:13px; border:1px solid #10b981; color:#10b981; }
-    .car { position:absolute; font-size:36px; transform:scaleX(-1); animation:drive 5s linear infinite; }
-    @keyframes drive { 0%{left:-8%} 100%{left:108%} }
-    .zone { position:absolute; right:5%; bottom:20px; text-align:center; z-index:12; }
-    .fire { position:absolute; top:-24px; left:15px; font-size:40px; animation:flicker 0.35s infinite alternate; }
-    @keyframes flicker { from{transform:scale(0.9)} to{transform:scale(1.2)} }
-    .ft-wrap { position:absolute; bottom:64px; left:65%; display:flex; align-items:center; z-index:15; }
-    .ft-body { font-size:46px; transform:scaleX(-1); }
-    .water { font-size:28px; margin-left:6px; animation:spray 0.3s infinite alternate; filter:drop-shadow(0 0 8px #38bdf8); }
-    @keyframes spray { from{opacity:0.5;transform:translateX(0)} to{opacity:1;transform:translateX(12px)} }
-    .amb { position:absolute; bottom:14px; left:72%; font-size:42px; transform:scaleX(-1); z-index:16; }
-    .pol { position:absolute; bottom:70px; left:52%; font-size:38px; transform:scaleX(-1); z-index:14; }
-    .alert-modal { background:#450a0a; border:2px solid #f59e0b; padding:15px; border-radius:12px; margin-bottom:15px; display:none; }
-    .logs { background:#111827; border:1px solid #374151; border-radius:10px; padding:12px; font-family:monospace; font-size:12px; height:140px; overflow-y:auto; }
-</style>
-</head>
-<body>
-    <div class="sidebar">
-        <h3 style="margin:0;">🎛️ C++ Control Panel</h3>
-        <label><input type="checkbox" id="autoRun" checked> 🔄 Auto-Simulation (Live)</label>
-        <button class="btn btn-red" onclick="api('/accident')">💥 Trigger Live Road Accident!</button>
-        <button class="btn btn-blue" onclick="api('/step')">▶️ Step Forward (1 Cycle)</button>
-        <hr style="border-color:#1f2937;width:100%;">
-        <div style="font-size:13px; color:#93c5fd;"><b>Engine:</b> Pure C++ STL<br>• <code>std::deque</code> (O(1) Queues)<br>• <code>std::priority_queue</code> (Min-Heap)<br>• <code>Winsock2</code> HTTP Server</div>
-        <button class="btn btn-gray" onclick="api('/reset')">🗑️ Reset System</button>
-    </div>
-
-    <div class="main">
-        <div class="banner">🎓 HORUS UNIVERSITY — FACULTY OF ARTIFICIAL INTELLIGENCE (C++ EDITION)</div>
-        <h2 style="margin:0 0 14px 0;">🚦 Smart Traffic Intersection & Live Disaster Response Grid</h2>
-
-        <div id="alertBox" class="alert-modal">
-            <b style="color:#fbbf24;">🚨 LIVE COLLISION DETECTED ON <span id="repLane"></span> LANE!</b><br><br>
-            Injured Count: <input type="number" id="injIn" value="2" min="0" max="10" style="width:50px;">
-            Fatalities: <input type="number" id="fatIn" value="0" min="0" max="10" style="width:50px;">
-            <label><input type="checkbox" id="fireIn" checked> 🔥 Fire Outbreak</label>
-            <button class="btn btn-red" style="margin-left:10px;" onclick="submitReport()">🚑 Dispatch Horus Rescue Units!</button>
+    scene_elements = ""
+    if scene:
+        fire_html = '<div class="fire-flame">🔥</div>' if scene["has_fire"] else '<div class="smoke-cloud">💨</div>'
+        victim_html = '<div class="victim-icon">🤕</div>' if (scene["injured"] > 0 or scene["fatalities"] > 0) else ""
+        
+        scene_elements += f"""
+        <div class="accident-zone">
+            <div class="crashed-cars">🚗💥🚙</div>
+            {fire_html}
+            {victim_html}
+            <div class="zone-tag">ACCIDENT ZONE ({scene['lane']})</div>
         </div>
+        """
+        if "🚒" in scene["units"]:
+            # تيار مايه واضح وقوي طالع من مقدمة المطافي لحد النار
+            water_stream = '<div class="water-jet">💦💦💦</div>' if scene["has_fire"] else ""
+            scene_elements += f"""
+            <div class="firetruck-wrapper">
+                <div class="truck-body">🚒</div>
+                {water_stream}
+            </div>
+            """
+        if "🚑" in scene["units"]:
+            scene_elements += '<div class="unit-ambulance">🚑</div>'
+        if "🚓" in scene["units"]:
+            scene_elements += '<div class="unit-police">🚓</div>'
+    else:
+        scene_elements = """
+        <div class="live-car c1">🚗</div>
+        <div class="live-car c2">🚙</div>
+        <div class="live-car c3">🚕</div>
+        <div class="live-car c4">🚌</div>
+        """
 
-        <div class="metrics">
-            <div class="m-card"><div>Vehicles in Queue</div><div class="m-val" id="mWait">0</div></div>
-            <div class="m-card"><div>Vehicles Cleared</div><div class="m-val" id="mPass">0</div></div>
-            <div class="m-card"><div>Emergencies Resolved</div><div class="m-val" id="mResc">0</div></div>
-            <div class="m-card"><div>C++ Engine Status</div><div class="m-val" id="mStat" style="font-size:16px;padding-top:6px;">🟢 ACTIVE</div></div>
-        </div>
+    road_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <style>
+        body {{ margin: 0; background: transparent; font-family: 'Segoe UI', sans-serif; overflow: hidden; }}
+        .road-container {{
+            position: relative;
+            width: 100%;
+            height: 220px;
+            background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+            border-radius: 16px;
+            border: 2px solid #334155;
+            overflow: hidden;
+            box-shadow: inset 0 0 35px rgba(0,0,0,0.85);
+        }}
+        .sky-hud {{
+            position: absolute;
+            top: 10px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 20;
+        }}
+        .hud-badge {{
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid {light_color};
+            color: {light_color};
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: bold;
+            box-shadow: {light_glow};
+        }}
+        .horus-tag {{
+            color: #93c5fd;
+            font-size: 12px;
+            font-weight: bold;
+            background: rgba(30, 58, 138, 0.7);
+            padding: 4px 12px;
+            border-radius: 12px;
+            border: 1px solid #3b82f6;
+        }}
+        .asphalt {{
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 135px;
+            background: #1f2937;
+            border-top: 4px solid #64748b;
+            border-bottom: 6px solid #475569;
+        }}
+        .lane-divider {{
+            position: absolute;
+            top: 64px;
+            width: 200%;
+            height: 4px;
+            background: repeating-linear-gradient(90deg, #f8fafc 0px, #f8fafc 35px, transparent 35px, transparent 70px);
+            animation: moveRoad 2s linear infinite;
+            opacity: 0.65;
+        }}
+        @keyframes moveRoad {{
+            0% {{ transform: translateX(0); }}
+            100% {{ transform: translateX(-70px); }}
+        }}
+        .traffic-pole {{
+            position: absolute;
+            right: 36%;
+            bottom: 132px;
+            width: 8px;
+            height: 48px;
+            background: #94a3b8;
+            z-index: 10;
+        }}
+        .traffic-box {{
+            position: absolute;
+            top: -28px;
+            left: -10px;
+            width: 28px;
+            height: 32px;
+            background: #020617;
+            border-radius: 6px;
+            border: 2px solid #475569;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }}
+        .signal-bulb {{
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: {light_color};
+            box-shadow: {light_glow};
+            animation: blink 0.8s infinite alternate;
+        }}
+        @keyframes blink {{
+            from {{ opacity: 0.7; transform: scale(0.92); }}
+            to {{ opacity: 1; transform: scale(1.12); }}
+        }}
+        .live-car {{
+            position: absolute;
+            font-size: 38px;
+            transform: scaleX(-1);
+            animation: drive 5.5s linear infinite;
+        }}
+        .c1 {{ bottom: 72px; animation-duration: 4.8s; }}
+        .c2 {{ bottom: 16px; animation-duration: 6.2s; animation-delay: 1.2s; }}
+        .c3 {{ bottom: 72px; animation-duration: 5.5s; animation-delay: 2.6s; }}
+        .c4 {{ bottom: 16px; animation-duration: 7.0s; animation-delay: 3.8s; }}
+        @keyframes drive {{
+            0% {{ left: -8%; }}
+            100% {{ left: 108%; }}
+        }}
+        .accident-zone {{
+            position: absolute;
+            right: 5%;
+            bottom: 22px;
+            text-align: center;
+            z-index: 12;
+        }}
+        .crashed-cars {{ font-size: 40px; animation: shake 0.5s infinite alternate; }}
+        @keyframes shake {{ from {{ transform: rotate(-2deg); }} to {{ transform: rotate(2deg); }} }}
+        .fire-flame {{ position: absolute; top: -24px; left: 16px; font-size: 42px; animation: flicker 0.35s infinite alternate; z-index: 13; }}
+        .smoke-cloud {{ position: absolute; top: -22px; left: 18px; font-size: 34px; opacity: 0.75; }}
+        @keyframes flicker {{ from {{ transform: scale(0.9); }} to {{ transform: scale(1.22); }} }}
+        .victim-icon {{ position: absolute; bottom: -4px; left: -26px; font-size: 32px; animation: pulseVictim 0.7s infinite alternate; }}
+        @keyframes pulseVictim {{ from {{ transform: scale(0.9); }} to {{ transform: scale(1.15); }} }}
+        .zone-tag {{ background: #dc2626; color: white; font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 4px; margin-top: 2px; }}
 
-        <div class="lanes-grid" id="lanesGrid"></div>
+        /* حاوية المطافي والمايه بدون عكس الإحداثيات */
+        .firetruck-wrapper {{
+            position: absolute;
+            bottom: 66px;
+            display: flex;
+            align-items: center;
+            z-index: 15;
+            animation: moveFireTruck 1.5s ease-out forwards;
+        }}
+        .truck-body {{
+            font-size: 48px;
+            transform: scaleX(-1); /* نعكس أيقونة العربية بس */
+        }}
+        .water-jet {{
+            font-size: 30px;
+            margin-left: 6px;
+            letter-spacing: 3px;
+            animation: sprayWater 0.3s infinite alternate;
+            filter: drop-shadow(0 0 10px #38bdf8);
+        }}
+        @keyframes moveFireTruck {{
+            0% {{ left: -5%; }}
+            100% {{ left: 66%; }}
+        }}
+        @keyframes sprayWater {{
+            0% {{ opacity: 0.5; transform: scale(0.9) translateX(0px); }}
+            100% {{ opacity: 1; transform: scale(1.18) translateX(12px); }}
+        }}
 
-        <div class="road">
-            <div class="hud">
-                <div class="badge" id="roadBadge">🟢 LIVE TRAFFIC FLOW</div>
-                <div class="badge" style="border-color:#3b82f6;color:#93c5fd;">⚙️ C++ STL REAL-TIME ENGINE</div>
+        .unit-ambulance {{ position: absolute; bottom: 14px; font-size: 44px; transform: scaleX(-1); z-index: 16; filter: drop-shadow(0 0 10px #facc15); animation: moveAmbulance 1.6s ease-out forwards; }}
+        @keyframes moveAmbulance {{ 0% {{ left: -10%; }} 100% {{ left: 72%; }} }}
+        .unit-police {{ position: absolute; bottom: 72px; font-size: 40px; transform: scaleX(-1); z-index: 14; animation: movePolice 1.4s ease-out forwards; }}
+        @keyframes movePolice {{ 0% {{ left: -5%; }} 100% {{ left: 52%; }} }}
+    </style>
+    </head>
+    <body>
+        <div class="road-container">
+            <div class="sky-hud">
+                <div class="hud-badge">{banner_txt}</div>
+                <div class="horus-tag">🎓 HORUS UNIV. EMERGENCY AI</div>
+            </div>
+            <div class="traffic-pole">
+                <div class="traffic-box"><div class="signal-bulb"></div></div>
             </div>
             <div class="asphalt">
-                <div class="divider"></div>
-                <div id="roadScene"></div>
+                <div class="lane-divider"></div>
+                {scene_elements}
             </div>
         </div>
+    </body>
+    </html>
+    """
+    components.html(road_html, height=230)
 
-        <div class="logs" id="logBox"></div>
-    </div>
+# --- الشريط الجانبي ---
+with st.sidebar:
+    selected_lang = st.radio("🌐 Language / اللغة", ["English", "العربية"], horizontal=True)
+    L = LANG["en"] if selected_lang == "English" else LANG["ar"]
+    
+    st.divider()
+    st.header(L["sidebar_title"])
+    
+    auto_mode = st.toggle(L["auto_run"], value=True)
+    
+    if st.button(L["trigger_live_btn"], type="primary", use_container_width=True):
+        trigger_random_accident()
+        
+    if st.button(L["next_step"], use_container_width=True):
+        run_simulation_cycle()
 
-<script>
-async function api(path) {
-    const res = await fetch(path);
-    const data = await res.json();
-    render(data);
-}
+    st.divider()
+    st.subheader(L["em_header"])
+    manual_lane = st.selectbox(L["em_select"], ["North", "South", "East", "West"])
+    c_f, c_i = st.columns(2)
+    m_fire = c_f.checkbox("🔥 Fire", value=True)
+    m_inj = c_i.checkbox("🤕 Injury", value=True)
+    if st.button(L["em_btn"], use_container_width=True):
+        confirm_casualties(manual_lane, 2 if m_inj else 0, 0, m_fire)
 
-function submitReport() {
-    const inj = document.getElementById('injIn').value;
-    const fat = document.getElementById('fatIn').value;
-    const fire = document.getElementById('fireIn').checked ? 1 : 0;
-    api(`/confirm?inj=${inj}&fat=${fat}&fire=${fire}`);
-}
+    st.divider()
+    if st.button(L["reset_btn"], use_container_width=True):
+        for k in list(st.session_state.keys()):
+            del st.session_state[k]
+        st.rerun()
 
-function render(d) {
-    document.getElementById('mWait').innerText = d.totalWaiting + ' 🚗';
-    document.getElementById('mPass').innerText = d.totalPassed + ' ✅';
-    document.getElementById('mResc').innerText = d.incidentsResolved + ' 🛡️';
-    document.getElementById('mStat').innerText = d.isEmergency ? '🚨 DISASTER RESPONSE' : '🟢 AI ADAPTIVE FLOW';
+# --- الهيدر الثابت ---
+st.markdown(f'<div class="uni-banner">🎓 {L["uni_name"]}</div>', unsafe_allow_html=True)
+st.title(L["title"])
+st.caption(L["subtitle"])
 
-    const alertBox = document.getElementById('alertBox');
-    if (d.pending.active) {
-        alertBox.style.display = 'block';
-        document.getElementById('repLane').innerText = d.pending.lane.toUpperCase();
-    } else {
-        alertBox.style.display = 'none';
-    }
+interval = 2.5 if (auto_mode and not st.session_state.pending_report) else None
 
-    let lanesHtml = '';
-    for (const [name, q] of Object.entries(d.lanes)) {
-        const hasUnit = q.some(x => ['🚑','🚒','🚓'].includes(x));
-        const isGreen = (name === d.activeLane);
-        const cls = hasUnit ? 'em' : (isGreen ? 'green' : 'red');
-        const txt = hasUnit ? '🚨 PRIORITY OPEN' : (isGreen ? '🟢 GREEN (FLOW)' : '🔴 RED (WAIT)');
-        lanesHtml += `<div class="lane-card ${cls}">
-            <div style="display:flex;justify-content:space-between;font-weight:bold;"><span>🧭 ${name} Lane</span><span>${txt}</span></div>
-            <div class="v-strip">${q.length ? q.join('') : '<span style="font-size:13px;opacity:0.7;">Clear</span>'}</div>
-        </div>`;
-    }
-    document.getElementById('lanesGrid').innerHTML = lanesHtml;
+@st.fragment(run_every=interval)
+def live_dashboard_fragment():
+    if auto_mode and not st.session_state.pending_report:
+        run_simulation_cycle()
 
-    const badge = document.getElementById('roadBadge');
-    const sceneDiv = document.getElementById('roadScene');
-    if (d.scene.active) {
-        badge.style.color = '#facc15'; badge.style.borderColor = '#facc15';
-        badge.innerText = `🚨 INCIDENT ON ${d.scene.lane.toUpperCase()} — UNITS: ${d.scene.units.join(' ')}`;
-        let html = `<div class="zone"><div style="font-size:38px;">🚗💥🚙</div>
-            ${d.scene.hasFire ? '<div class="fire">🔥</div>' : '<div class="fire">💨</div>'}
-            ${d.scene.injured > 0 ? '<div style="position:absolute;bottom:0;left:-25px;font-size:30px;">🤕</div>' : ''}
-            <div style="background:#dc2626;font-size:10px;padding:2px 6px;border-radius:4px;">ACCIDENT (${d.scene.lane})</div></div>`;
-        if (d.scene.units.includes('🚒')) {
-            html += `<div class="ft-wrap"><div class="ft-body">🚒</div>${d.scene.hasFire ? '<div class="water">💦💦💦</div>' : ''}</div>`;
-        }
-        if (d.scene.units.includes('🚑')) html += `<div class="amb">🚑</div>`;
-        if (d.scene.units.includes('🚓')) html += `<div class="pol">🚓</div>`;
-        sceneDiv.innerHTML = html;
-    } else {
-        badge.style.color = '#10b981'; badge.style.borderColor = '#10b981';
-        badge.innerText = `🟢 GREEN CORRIDOR: ${d.activeLane.toUpperCase()} LANE`;
-        sceneDiv.innerHTML = `<div class="car" style="bottom:70px;">🚗</div><div class="car" style="bottom:16px;animation-delay:1.5s;">🚙</div><div class="car" style="bottom:70px;animation-delay:3s;">🚕</div>`;
-    }
+    # مربع بلاغ التصادم التفاعلي
+    if st.session_state.pending_report:
+        rep = st.session_state.pending_report
+        st.markdown(f"""
+            <div class="incident-alert-box">
+                <h4 style="margin:0; color:#fbbf24;">🚨 بلاغ تصادم حي في مسار {rep['lane']} (Live Collision Detected!)</h4>
+                <p style="margin:5px 0 0 0; font-size:14px;">حدد حالة الركاب الآن لتوجيه إسعاف جامعة حورس والمطافي فوراً:</p>
+            </div>
+        """, unsafe_allow_html=True)
+        
+        col_q1, col_q2, col_q3, col_q4 = st.columns([1.2, 1.2, 1.2, 1.4])
+        inj_num = col_q1.number_input("🤕 عدد المصابين (Injured):", min_value=0, max_value=10, value=2)
+        fat_num = col_q2.number_input("🕯️ عدد الوفيات (Fatalities):", min_value=0, max_value=10, value=0)
+        fire_chk = col_q3.checkbox("🔥 يوجد اشتعال / حريق", value=True)
+        
+        with col_q4:
+            st.write("")
+            if st.button("🚑 إرسال وحدات الإنقاذ فوراً!", type="primary", use_container_width=True):
+                confirm_casualties(rep["lane"], inj_num, fat_num, fire_chk)
+                st.rerun(scope="fragment")
 
-    document.getElementById('logBox').innerHTML = d.logs.join('<br>');
-}
+    # الإحصائيات العلوية
+    active_lane, is_em = select_optimal_lane()
+    total_q = sum(len(q) for q in st.session_state.lanes.values())
 
-setInterval(() => {
-    if (document.getElementById('autoRun').checked) api('/step');
-    else api('/state');
-}, 2200);
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric(L["m_waiting"], f"{total_q} 🚗")
+    m2.metric(L["m_passed"], f"{st.session_state.total_passed} ✅")
+    m3.metric(L["m_rescued"], f"{st.session_state.incidents_resolved} 🛡️")
+    m4.metric(L["m_status"], L["status_em"] if (is_em or st.session_state.active_scene) else L["status_normal"])
 
-api('/state');
-</script>
-</body>
-</html>
-)HTML";
-}
+    # التبويبات
+    tab1, tab2, tab3 = st.tabs([L["tab_sim"], L["tab_analytics"], L["tab_algo"]])
 
-// --- 3. السيرفر المدمج في C++ ---
-int main() {
-#ifdef _WIN32
-    WSADATA wsaData;
-    WSAStartup(MAKEWORD(2, 2), &wsaData);
-#endif
+    with tab1:
+        col_left, col_right = st.columns(2)
+        layout_map = [("North", col_left), ("South", col_left), ("East", col_right), ("West", col_right)]
+        
+        for lane_name, container in layout_map:
+            with container:
+                q_items = list(st.session_state.lanes[lane_name])
+                has_unit = any(u in q_items for u in ["🚑", "🚒", "🚓"])
+                is_active = (lane_name == active_lane)
+                
+                if has_unit:
+                    card_style, badge = "em-card", L["em_txt"]
+                elif is_active:
+                    card_style, badge = "green-card", L["green_txt"]
+                else:
+                    card_style, badge = "red-card", L["red_txt"]
+                    
+                vehicles_visual = "".join(q_items) if q_items else f"<span style='font-size:14px; opacity:0.7;'>{L['empty_road']}</span>"
+                
+                st.markdown(f"""
+                    <div class="signal-card {card_style}">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="font-size:17px; font-weight:bold;">🧭 {lane_name} {L['lane_title']}</span>
+                            <span style="font-size:13px; font-weight:bold;">{badge}</span>
+                        </div>
+                        <div class="vehicle-strip">{vehicles_visual}</div>
+                    </div>
+                """, unsafe_allow_html=True)
 
-    SmartTrafficController controller;
-    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    int opt = 1;
-    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (char*)&opt, sizeof(opt));
+        st.subheader(L["road_header"])
+        render_live_road(active_lane, is_em, st.session_state.active_scene)
 
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = INADDR_ANY;
-    address.sin_port = htons(8080);
+    with tab2:
+        c_chart, c_logs = st.columns([3, 2])
+        with c_chart:
+            if st.session_state.history:
+                df = pd.DataFrame(st.session_state.history).set_index("Cycle")
+                st.line_chart(df)
+        with c_logs:
+            logs_html = "<br>".join(st.session_state.logs)
+            st.markdown(f'<div class="log-box">{logs_html}</div>', unsafe_allow_html=True)
 
-    bind(server_fd, (struct sockaddr*)&address, sizeof(address));
-    listen(server_fd, 10);
+    with tab3:
+        st.markdown("""
+        ### 🧠 Live Incident Escalation & Multi-Priority Queue Architecture
+        * **Stage 1 (Collision Detection):** When a live collision occurs (`💥`), a Police unit (`🚓`) is pushed to the Min-Heap at **Priority #2** to secure the lane while awaiting casualty assessment.
+        * **Stage 2 (Dynamic Casualty Escalation):** Once injuries (`🤕`), fatalities, or fire (`🔥`) are confirmed, **Horus University Ambulance (`🚑`)** and **Fire Brigade (`🚒`)** are escalated to **Priority #1** in the Binary Min-Heap (`heapq`), preempting all normal traffic queues in $O(\\log N)$ time.
+        """)
 
-    cout << "==========================================================" << endl;
-    cout << "  HORUS UNIVERSITY - C++ SMART TRAFFIC CONTROLLER RUNNING " << endl;
-    cout << "  Open in your browser: http://localhost:8080             " << endl;
-    cout << "==========================================================" << endl;
+    st.caption(f"🏛️ {L['team_footer']}")
 
-    while (true) {
-        sockaddr_in client_addr{};
-        socklen_t addrlen = sizeof(client_addr);
-        int client_socket = accept(server_fd, (struct sockaddr*)&client_addr, &addrlen);
-        if (client_socket < 0) continue;
-
-        char buffer[4096] = {0};
-        recv(client_socket, buffer, 4096, 0);
-        string request(buffer);
-
-        string contentType = "application/json";
-        string body = "";
-
-        if (request.find("GET / ") != string::npos) {
-            contentType = "text/html; charset=UTF-8";
-            body = getWebUI();
-        } else if (request.find("GET /step") != string::npos) {
-            controller.stepCycle();
-            body = controller.getStateJSON();
-        } else if (request.find("GET /accident") != string::npos) {
-            controller.triggerAccident();
-            body = controller.getStateJSON();
-        } else if (request.find("GET /confirm") != string::npos) {
-            int inj = 2, fat = 0, fire = 1;
-            size_t p1 = request.find("inj=");
-            size_t p2 = request.find("fat=");
-            size_t p3 = request.find("fire=");
-            if (p1 != string::npos) inj = stoi(request.substr(p1 + 4));
-            if (p2 != string::npos) fat = stoi(request.substr(p2 + 4));
-            if (p3 != string::npos) fire = stoi(request.substr(p3 + 5));
-            // تأكيد الحادث على المسار المعلق
-            controller.confirmCasualties("North", inj, fat, fire == 1);
-            body = controller.getStateJSON();
-        } else if (request.find("GET /reset") != string::npos) {
-            controller.reset();
-            body = controller.getStateJSON();
-        } else {
-            body = controller.getStateJSON();
-        }
-
-        string response = "HTTP/1.1 200 OK\r\nContent-Type: " + contentType +
-                          "\r\nContent-Length: " + to_string(body.size()) +
-                          "\r\nConnection: close\r\n\r\n" + body;
-
-        send(client_socket, response.c_str(), (int)response.size(), 0);
-#ifdef _WIN32
-        closesocket(client_socket);
-#else
-        close(client_socket);
-#endif
-    }
-    return 0;
-}
+live_dashboard_fragment()
